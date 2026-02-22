@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ORBITA | Professional Explorer</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Quicksand:wght@300;500&display=swap');
+        :root { --glow: #00e5ff; }
+        body, html { margin:0; padding:0; background:#000; color:white; font-family:'Quicksand', sans-serif; overflow:hidden; }
+        canvas { position:fixed; inset:0; outline:none; }
+
+        /* UI Elements */
+        #ui-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 10; padding: 30px; }
+        .logo-box { pointer-events: auto; }
+        .logo { font-family: 'Orbitron', sans-serif; font-size: 1.5rem; letter-spacing: 5px; color: var(--glow); text-shadow: 0 0 10px var(--glow); }
+        
+        /* The Reset Button - Hidden by default */
+        #reset-btn {
+            position: absolute; left: 30px; bottom: 40px; 
+            background: rgba(0, 229, 255, 0.1); border: 1px solid var(--glow);
+            color: var(--glow); padding: 12px 24px; font-family: 'Orbitron';
+            cursor: pointer; pointer-events: auto; opacity: 0; 
+            transform: translateY(20px); transition: all 0.4s ease;
+        }
+        #reset-btn.visible { opacity: 1; transform: translateY(0); }
+        #reset-btn:hover { background: var(--glow); color: #000; box-shadow: 0 0 20px var(--glow); }
+
+        /* Planet Info Panel */
+        #scanner-panel {
+            position: absolute; right: 30px; top: 50%; transform: translateY(-50%) translateX(400px);
+            width: 300px; background: rgba(0, 10, 20, 0.9); border: 1px solid var(--glow);
+            padding: 25px; transition: 0.6s cubic-bezier(0.16, 1, 0.3, 1); pointer-events: auto;
+        }
+        #scanner-panel.active { transform: translateY(-50%) translateX(0); }
+        h2 { font-family: 'Orbitron'; color: var(--glow); margin: 0 0 15px 0; font-size: 1.2rem; }
+        .data-point { margin-bottom: 15px; font-size: 0.85rem; }
+        .label { color: var(--glow); font-weight: bold; font-size: 0.65rem; text-transform: uppercase; display: block; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-overlay">
+        <div class="logo-box">
+            <div class="logo">ORBITA // SYSTEM</div>
+        </div>
+
+        <div id="scanner-panel">
+            <h2 id="p-name">PLANET_ID</h2>
+            <div class="data-point"><span class="label">Composition</span><span id="p-desc">---</span></div>
+            <div class="data-point"><span class="label">Orbital Dist.</span><span id="p-dist">---</span></div>
+            <div class="data-point"><span class="label">Status</span><span style="color: #0f0;">LOCKED_ON</span></div>
+        </div>
+
+        <button id="reset-btn" onclick="resetView()">RESET SYSTEM VIEW</button>
+    </div>
+
+    <canvas id="stage"></canvas>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // Scene Basics
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 50000);
+        const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('stage'), antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        camera.position.set(0, 1500, 3000);
+
+        // Sun & Light
+        const sunLight = new THREE.PointLight(0xffffff, 2000000, 10000);
+        scene.add(sunLight);
+        scene.add(new THREE.AmbientLight(0x111111));
+
+        // Stars
+        const starGeo = new THREE.BufferGeometry();
+        const starPos = [];
+        for(let i=0; i<10000; i++) starPos.push((Math.random()-0.5)*30000, (Math.random()-0.5)*30000, (Math.random()-0.5)*30000);
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+        scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({color: 0xffffff, size: 2})));
+
+        // Planets Data
+        const planetData = [
+            { name: "Sun", size: 100, dist: 0, color: "#ffcc00", desc: "Star / G-Type Main Sequence" },
+            { name: "Mercury", size: 8, dist: 300, color: "#aaaaaa", desc: "Terrestrial / Rocky" },
+            { name: "Venus", size: 14, dist: 500, color: "#e3bb76", desc: "Terrestrial / Extreme Greenhouse" },
+            { name: "Earth", size: 15, dist: 700, color: "#2271b3", desc: "Terrestrial / Habitual Zone" },
+            { name: "Mars", size: 10, dist: 900, color: "#e27b58", desc: "Terrestrial / Red Planet" },
+            { name: "Jupiter", size: 45, dist: 1300, color: "#d39c7e", desc: "Gas Giant / Jovian" },
+            { name: "Saturn", size: 38, dist: 1700, color: "#c5ab6e", desc: "Gas Giant / Ringed System" }
+        ];
+
+        const planets = [];
+        planetData.forEach(p => {
+            const group = new THREE.Group();
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(p.size, 64, 64),
+                new THREE.MeshStandardMaterial({ 
+                    color: p.color, 
+                    emissive: p.name === "Sun" ? p.color : "#000",
+                    emissiveIntensity: p.name === "Sun" ? 2 : 0
+                })
+            );
+            mesh.userData = p;
+            group.add(mesh);
+            group.position.x = p.dist;
+            scene.add(group);
+            planets.push(group);
+
+            // Orbit Path
+            if(p.dist > 0) {
+                const ring = new THREE.LineLoop(
+                    new THREE.BufferGeometry().setFromPoints(new THREE.EllipseCurve(0,0,p.dist,p.dist).getPoints(100)),
+                    new THREE.LineBasicMaterial({color: 0x222222})
+                );
+                ring.rotation.x = Math.PI/2;
+                scene.add(ring);
+            }
+        });
+
+        // Focus & Interaction Logic
+        let focusTarget = null;
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        window.addEventListener('mousedown', (e) => {
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            
+            const hits = raycaster.intersectObjects(planets.map(p => p.children[0]));
+            if(hits.length > 0) {
+                const target = hits[0].object;
+                focusTarget = target.parent;
+                
+                // Update UI
+                document.getElementById('p-name').innerText = target.userData.name.toUpperCase();
+                document.getElementById('p-desc').innerText = target.userData.desc;
+                document.getElementById('p-dist').innerText = target.userData.dist + "M KM";
+                document.getElementById('scanner-panel').classList.add('active');
+                document.getElementById('reset-btn').classList.add('visible');
+            }
+        });
+
+        // Global function to reset view
+        window.resetView = () => {
+            focusTarget = null;
+            document.getElementById('scanner-panel').classList.remove('active');
+            document.getElementById('reset-btn').classList.remove('visible');
+        };
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = Date.now() * 0.0001;
+
+            planets.forEach(group => {
+                const d = group.children[0].userData;
+                if(d.dist > 0) {
+                    const speed = 1 / Math.sqrt(d.dist);
+                    group.position.x = Math.cos(time * speed * 250) * d.dist;
+                    group.position.z = Math.sin(time * speed * 250) * d.dist;
+                }
+                group.children[0].rotation.y += 0.005;
+            });
+
+            // Camera behavior
+            if(focusTarget) {
+                const size = focusTarget.children[0].userData.size;
+                const offset = new THREE.Vector3(0, size * 1.5, size * 4);
+                const targetPos = focusTarget.position.clone().add(offset);
+                
+                camera.position.lerp(targetPos, 0.05);
+                controls.target.lerp(focusTarget.position, 0.05);
+            } else {
+                // Return to home overview position
+                const homePos = new THREE.Vector3(0, 1500, 3000);
+                const homeTarget = new THREE.Vector3(0, 0, 0);
+                
+                if (camera.position.distanceTo(homePos) > 1) {
+                    camera.position.lerp(homePos, 0.03);
+                    controls.target.lerp(homeTarget, 0.03);
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
